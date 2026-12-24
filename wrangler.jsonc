@@ -12,10 +12,10 @@
   "ai": { "binding": "AI" },
   "images": { "binding": "IMAGES" },
   "media": { "binding": "MEDIA" },
-  "d1_databases": [{ "binding": "DB", "database_name": "almanac", "database_id": "fac3fcb3-ef93-48a0-b942-2864ac7bb991", "migrations_dir": "migrations" }],
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "almanac-files" }],
-  "vectorize": [{ "binding": "VECTORS", "index_name": "almanac-passages" }],
-  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "3502cbb422234d2192912053c4043571" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "almanac-db", "database_id": "8a956e9a-c956-4d79-94e9-ba5824fff34e", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "almanac-store" }],
+  "vectorize": [{ "binding": "VECTORS", "index_name": "almanac-index" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "31a98b8cb3d6497da5035fad05b266a9" }],
   "secrets_store_secrets": [
     { "binding": "ANTHROPIC_API_KEY", "store_id": "5c7af42c462c4e458e569b3d39074524", "secret_name": "ALMANAC_ANTHROPIC_API_KEY" }
   ]

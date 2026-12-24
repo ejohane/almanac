@@ -47,7 +47,7 @@ Uses Workers, D1, R2, Vectorize, Workers AI, Images, Media Transformations, KV (
 ```sh
 npm install
 npm run check          # types and tests
-npx wrangler d1 migrations apply almanac --remote
+npx wrangler d1 migrations apply almanac-db --remote
 npm run deploy
 node scripts/admin.mjs setup-link   # one-time link for the owner to choose a passphrase
 ```
