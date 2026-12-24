@@ -181,8 +181,8 @@ async function relatedEntries(ports: Ports, batch: Segment[]): Promise<string[]>
     return pieces;
   });
   const scores = new Map<string, number>();
-  for (const hits of await Promise.all(probes.slice(0, 24).map((p) => findPassages(ports, p, ['entry'], 12)))) {
-    for (const hit of hits) scores.set(hit.docId, Math.max(scores.get(hit.docId) ?? 0, hit.rank));
+  for (const hits of await Promise.all(probes.slice(0, 24).map((p) => findPassages(ports, p, [['entry']], 12)))) {
+    for (const hit of hits) scores.set(hit.docId, Math.max(scores.get(hit.docId) ?? 0, hit.score));
   }
   const similar = [...scores].sort((a, b) => b[1] - a[1]).map(([id]) => id);
   return [...new Set([...direct.map((d) => d.id), ...similar.slice(0, LOADED_ENTRIES)])];

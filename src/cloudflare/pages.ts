@@ -11,6 +11,7 @@ main{background:var(--card);border:1px solid var(--line);border-radius:14px;padd
 h1{font:600 24px/1.25 Georgia,serif;margin:0 0 12px}p{margin:0 0 14px}.soft{color:var(--soft);font-size:15px}.bad{color:var(--bad)}
 label{display:block;font-size:15px;margin:14px 0 6px}input,textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:11px}
 button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:12px 18px;margin-top:18px;background:var(--accent);color:var(--on);cursor:pointer}
+a.button{display:inline-block;font-weight:600;text-decoration:none;border-radius:9px;padding:12px 18px;background:var(--accent);color:var(--on)}
 button.plain{background:none;color:var(--soft);font-weight:400}button:disabled{opacity:.5}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 code{overflow-wrap:anywhere;background:var(--bg);padding:2px 6px;border-radius:5px}progress{width:100%;margin-top:16px}</style></head><body><main>${body}</main></body></html>`;
 }
@@ -51,11 +52,12 @@ ${problem ? `<p class="bad" role="alert">${escape(problem)}</p>` : ''}
 }
 
 export function setupDonePage(mcpUrl: string): string {
+  const install = `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Almanac&connectorUrl=${encodeURIComponent(mcpUrl)}`;
   return page(
     'Almanac is yours',
-    `<h1>Almanac is yours</h1><p>Your passphrase is saved. Now connect Claude:</p>
-<p>In Claude, open Settings, then Connectors, choose <strong>Add custom connector</strong>, and enter this address:</p><p><code>${escape(mcpUrl)}</code></p>
-<p>Claude then opens a page here that asks for your passphrase.</p>`,
+    `<h1>Almanac is yours</h1><p>Your passphrase is saved. Now add Almanac to Claude. The form is already filled in: choose Add, then Connect, and enter your passphrase when Claude brings you back here.</p>
+<p><a class="button" href="${escape(install)}">Add to Claude</a></p>
+<p class="soft">For other agents, the address is <code>${escape(mcpUrl)}</code></p>`,
   );
 }
 

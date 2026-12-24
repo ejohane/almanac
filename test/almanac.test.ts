@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Almanac } from '../src/core/almanac';
+import { Almanac, entryPassages } from '../src/core/almanac';
 import { prepareWaiting } from '../src/core/companion';
 import { tidyIndex } from '../src/core/passages';
+import { setSetting } from '../src/core/settings';
 import { splitPassages } from '../src/core/text';
 import { drain, localPorts, type LocalPorts } from './local';
 
@@ -101,6 +102,25 @@ describe('search', () => {
     expect(await titles({ writtenBy: 'owner' })).toEqual(['Note']);
     expect(await titles({ until: '2026-01-05' })).toEqual(['Old']);
     expect((await almanac.search({ limit: 9 })).results).toHaveLength(3);
+  });
+
+  it('puts a good match in raw material above a poor match in an entry', async () => {
+    await ports.sql.batch([
+      { sql: "INSERT INTO entries (id, title, title_key, category, summary, body, created_at, updated_at) VALUES ('ent_1', 'Porch', 'porch', 'project', 'A random porch.', 'Larch.', '2026', '2026')", params: [] },
+      ...entryPassages({ id: 'ent_1', title: 'Porch', summary: 'A random porch.', body: 'Larch.', owner_text: null, aliases: '[]' }),
+    ]);
+    await note('Random calibration blob', 'Blob');
+    expect((await almanac.search({ query: 'random calibration blob', limit: 1 })).results[0]?.title).toBe('Blob');
+    expect((await almanac.search({ query: 'larch porch', limit: 1 })).results[0]?.title).toBe('Porch');
+  });
+
+  it('treats dates as days where the owner lives', async () => {
+    await setSetting(ports, 'timezone', 'America/Chicago');
+    ports.clock = new Date('2026-12-25T03:00:00Z'); // still the 24th in Chicago
+    await almanac.log({ title: 'Late', agent: 'Claude', turns: [{ speaker: 'owner', text: 'evening thought' }] });
+    await almanac.log({ title: 'Given', agent: 'Claude', occurredAt: '2026-12-24', turns: [{ speaker: 'owner', text: 'another thought' }] });
+    const on = async (date: string) => (await almanac.search({ since: date, until: date, limit: 9 })).results.length;
+    expect([await on('2026-12-23'), await on('2026-12-24'), await on('2026-12-25')]).toEqual([0, 2, 0]);
   });
 
   it('survives punctuation and FTS syntax in a query', async () => {

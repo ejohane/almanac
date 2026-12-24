@@ -64,8 +64,8 @@ const mcp = {
     const caller = (ctx as unknown as { props: Caller }).props;
     const ports = portsFor(env);
     const almanac = new Almanac(ports, (work) => ctx.waitUntil(work));
-    const { ownerName } = await getSettings(ports);
-    const handler = createMcpHandler(() => createServer({ almanac, owner: ownerName, caller, publicUrl: env.PUBLIC_URL, fetchUrl, fromBase64 }), {
+    const { ownerName, timezone } = await getSettings(ports);
+    const handler = createMcpHandler(() => createServer({ almanac, owner: ownerName, timezone, caller, publicUrl: env.PUBLIC_URL, fetchUrl, fromBase64 }), {
       responseMode: 'json',
       maxRequestBodySize: 20 * 1024 * 1024,
     });

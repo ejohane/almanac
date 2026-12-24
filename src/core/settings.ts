@@ -20,6 +20,13 @@ export async function setSetting(ports: Ports, key: string, value: SqlValue): Pr
   await ports.sql.batch([{ sql: 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', params: [key, value] }]);
 }
 
+/** The moment a calendar day begins in the owner's time zone. */
+export function startOfDay(date: string, timezone: string): Date {
+  const utc = new Date(`${date}T00:00:00Z`);
+  const shown = new Date(`${utc.toLocaleString('sv-SE', { timeZone: timezone }).replace(' ', 'T')}Z`);
+  return new Date(utc.getTime() - (shown.getTime() - utc.getTime()));
+}
+
 /** Calendar date and hour in the owner's time zone. */
 export function localTime(at: Date, timezone: string): { date: string; hour: number } {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(at);

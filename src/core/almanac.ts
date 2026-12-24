@@ -2,7 +2,7 @@ import { spentThisMonth } from './budget';
 import { artifactPassages, isText, mimeFor, prepareArtifact } from './companion';
 import { findPassages, indexPassages, writePassages, type PassageHit } from './passages';
 import type { DocType, Ports, Statement } from './ports';
-import { getSettings } from './settings';
+import { getSettings, startOfDay } from './settings';
 import { issueTicket } from './tickets';
 import { clip, randomId, readAll, sha256, splitPassages } from './text';
 
@@ -84,6 +84,7 @@ export interface UploadTicket {
   occurredAt: string;
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const PAGE_CHARS = 40_000;
 const MAX_INLINE_BYTES = 10 * 1024 * 1024;
 
@@ -100,7 +101,8 @@ export class Almanac {
 
   private when(date?: string): string {
     if (!date) return this.now();
-    const parsed = new Date(date);
+    // A bare day is stored as its midday, so that it stays the same day in the owner's time zone.
+    const parsed = new Date(DAY.test(date) ? `${date}T12:00:00Z` : date);
     if (Number.isNaN(parsed.getTime())) throw new UserError(`"${date}" is not a date I can read. Use a form like 2026-12-24.`);
     return parsed.toISOString();
   }
@@ -204,6 +206,7 @@ export class Almanac {
       // Findable by title and description straight away, before the text companion is ready.
       ...artifactPassages({ id: input.id, title, description: input.description }, '').statements,
     ]);
+    if (!isText(mime)) this.index();
     const work = prepareArtifact(this.ports, input.id).then(() => indexPassages(this.ports));
     if (isText(mime)) await work.catch((error) => console.error('will be retried', error));
     else this.later(work);
@@ -301,9 +304,14 @@ export class Almanac {
   // ---- search ------------------------------------------------------------
 
   async search(input: { query?: string; kind?: SearchKind; agent?: string; writtenBy?: WrittenBy; since?: string; until?: string; limit: number }) {
-    const since = input.since ? this.when(input.since) : null;
-    // A bare date means the whole day.
-    const until = input.until ? this.when(/^\d{4}-\d{2}-\d{2}$/.test(input.until) ? `${input.until}T23:59:59.999Z` : input.until) : null;
+    const { timezone } = await getSettings(this.ports);
+    // A bare date means the whole of that day where the owner is.
+    const edge = (date: string, plus: number) => {
+      const at = this.when(date);
+      return DAY.test(date) ? new Date(startOfDay(date, timezone).getTime() + plus).toISOString() : at;
+    };
+    const since = input.since ? edge(input.since, 0) : null;
+    const until = input.until ? edge(input.until, 86_400_000 - 1) : null;
     const fits = (r: { agent: string | null; writtenBy: WrittenBy | null; date: string }) =>
       (!input.agent || (r.agent ?? '').toLowerCase().includes(input.agent.toLowerCase())) &&
       (!input.writtenBy || r.writtenBy === input.writtenBy) &&
@@ -316,13 +324,9 @@ export class Almanac {
     const query = input.query?.trim();
     if (!query) return { results: await this.recent(kinds, fits, input.limit), weak: false };
 
-    const types: DocType[] = kinds.includes('entry') ? [...kinds, 'correction'] : kinds;
-    // Look at entries separately so that a pile of long conversations cannot crowd them out.
-    const [entries, raw] = await Promise.all([
-      kinds.includes('entry') ? findPassages(this.ports, query, types.filter((t) => t === 'entry' || t === 'correction'), 30) : [],
-      kinds.some((k) => k !== 'entry') ? findPassages(this.ports, query, kinds.filter((k) => k !== 'entry'), filtered ? 100 : 60) : [],
-    ]);
-    const hits = [...entries, ...raw];
+    const raw = kinds.filter((k) => k !== 'entry');
+    const groups: DocType[][] = [...(kinds.includes('entry') ? [['entry', 'correction'] as DocType[]] : []), ...(raw.length ? [raw] : [])];
+    const hits = await findPassages(this.ports, query, groups, filtered ? 100 : 50);
     const best = Math.max(0, ...hits.map((h) => h.similarity ?? 0));
     const grouped = new Map<string, { score: number; hits: PassageHit[] }>();
     const corrections = hits.filter((h) => h.docType === 'correction');
@@ -338,11 +342,14 @@ export class Almanac {
       if (!docId) continue;
       const group = grouped.get(docId) ?? { score: 0, hits: [] };
       // The best passage decides; further matches in the same document add a little.
-      group.score = group.hits.length ? group.score + hit.rank * 0.1 : hit.rank;
+      group.score = Math.max(group.score + (group.score ? 0.005 : 0), hit.score);
       if (hit.docType !== 'correction') group.hits.push(hit);
       grouped.set(docId, group);
     }
-    const order = [...grouped].map(([id, g]) => ({ id, ...g, score: g.score * (id.startsWith('ent_') ? 1.15 : 1) })).sort((a, b) => b.score - a.score);
+    // Entries hold the current, corrected facts, so they go above raw material that matches about as well.
+    const order = [...grouped]
+      .map(([id, g]) => ({ id, ...g, score: g.score + (id.startsWith('ent_') ? ENTRY_BONUS : 0) }))
+      .sort((a, b) => b.score - a.score);
     const described = await this.describe(order.map((o) => o.id));
     const results = order
       .flatMap((o) => {
@@ -480,6 +487,7 @@ export class Almanac {
 
 /** Below this similarity nothing found is really about the question. Measured for the embedding model in use. */
 export const WEAK_MATCH = 0.35;
+const ENTRY_BONUS = 0.05;
 
 export function entryPassages(entry: Pick<EntryRow, 'id' | 'title' | 'summary' | 'body' | 'owner_text' | 'aliases'>): Statement[] {
   const aliases = (JSON.parse(entry.aliases) as string[]).join(', ');

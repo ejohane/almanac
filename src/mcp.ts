@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { UserError, type Almanac, type SearchResult, type SourceRef, type WrittenBy } from './core/almanac';
 import { readAll, toBase64, clip } from './core/text';
+import { localTime } from './core/settings';
 import { describe, instructions } from './guidance';
 
 export interface Caller {
@@ -11,6 +12,7 @@ export interface Caller {
 export interface McpOptions {
   almanac: Almanac;
   owner: string;
+  timezone: string;
   caller: Caller;
   publicUrl: string;
   fetchUrl(url: string): Promise<{ bytes: Uint8Array; filename: string; mime: string }>;
@@ -19,12 +21,11 @@ export interface McpOptions {
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
-const day = (iso: string) => iso.slice(0, 10);
-
 export function createServer(options: McpOptions): McpServer {
   const { almanac, owner, caller, publicUrl } = options;
   const server = new McpServer({ name: 'almanac', title: 'Almanac', version: '1.0.0' }, { instructions: instructions(owner) });
 
+  const day = (iso: string) => localTime(new Date(iso), options.timezone).date;
   const author = (w: WrittenBy, agent: string) =>
     ({ owner: `written by ${owner}`, agent: `written by ${agent}`, other: 'written by someone else', mixed: `${owner} and ${agent}` })[w];
   const sourceLine = (s: SourceRef) => `${s.id} · ${s.kind} "${s.title}" · ${day(s.occurred_at)} · via ${s.agent}, ${author(s.written_by, s.agent)}`;
@@ -104,7 +105,7 @@ export function createServer(options: McpOptions): McpServer {
     const lines = [`${owner}'s memory holds ${o.counts.entries} entries, ${o.counts.sessions} sessions and ${o.counts.artifacts} artifacts. ${o.counts.waiting} items are waiting for the next dream cycle.`];
     if (o.run) {
       const state = o.run.error ? `stopped: ${o.run.error}` : o.run.finished_at ? 'finished' : 'still running';
-      lines.push(`Last dream cycle: ${o.run.started_at.slice(0, 16).replace('T', ' ')} UTC, ${state}. Read ${o.run.sources} items; created ${o.run.created}, updated ${o.run.updated}, retired ${o.run.retired} entries.${o.run.notes ? `\n${o.run.notes}` : ''}`);
+      lines.push(`Last dream cycle: ${day(o.run.started_at)}, ${state}. Read ${o.run.sources} items; created ${o.run.created}, updated ${o.run.updated}, retired ${o.run.retired} entries.${o.run.notes ? `\n${o.run.notes}` : ''}`);
     } else lines.push('The dream cycle has not run yet.');
     lines.push(`Model spending this month: $${o.budget.spent.toFixed(2)} of $${o.budget.limit}.`);
     if (o.troubled.length) lines.push(`Needs attention:\n${o.troubled.map((t) => `- ${t.title} (${t.id}): ${t.problem}`).join('\n')}`);
