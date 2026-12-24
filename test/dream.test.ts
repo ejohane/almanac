@@ -69,6 +69,18 @@ describe('the nightly run', () => {
     expect(read).toBe(text);
   });
 
+  it('reads all of a very long turn', async () => {
+    const text = Array.from({ length: 15_000 }, (_, i) => `word${i}`).join(' ');
+    const { id } = await say(text);
+    expect((await say(text)).id).toBe(id);
+    for (let i = 0; i < 5; i++) ports.replies.push(reply());
+    await dream();
+    const read = ports.requests.map((r) => r.prompt).join('\n');
+    for (const word of ['word0 ', 'word7500 ', 'word14999']) expect(read).toContain(word);
+    const stored = await ports.sql.all<{ text: string }>('SELECT text FROM turns WHERE source_id = ? ORDER BY seq', id);
+    expect(stored.map((t) => t.text).join('')).toBe(text);
+  });
+
   it('keeps material for later when Claude is unavailable, and tries again', async () => {
     await say('boat');
     ports.replies.push(() => {
@@ -136,6 +148,18 @@ describe('what the owner says wins', () => {
     expect((await almanac.search({ query: 'my words', limit: 3 })).results[0]?.id).toBe(id);
   });
 
+  it('keeps the search text of the edit that won when two edits collide', async () => {
+    const id = await only();
+    let tick = 0;
+    ports.now = () => new Date(ports.clock.getTime() + tick++);
+    const edit = (text: string) => almanac.setOwnerText({ entryId: id, text, agent: 'Claude' });
+    const done = await Promise.allSettled([edit('walnut'), edit('mahogany')]);
+    expect(done.map((d) => d.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const kept = (await almanac.openEntry(id)).entry.owner_text;
+    const texts = await ports.sql.all<{ text: string }>('SELECT text FROM passages WHERE doc_id = ?', id);
+    expect(texts.map((t) => t.text)).toContain(kept);
+  });
+
   it('merges an entry into another and follows the old id', async () => {
     const id = await only();
     const { id: source } = await say('the vessel');
@@ -148,6 +172,18 @@ describe('what the owner says wins', () => {
 });
 
 describe('forgetting', () => {
+  it('keeps nothing of a source that is forgotten while the model is reading it', async () => {
+    const { id } = await say('SECRET boat');
+    ports.replies.push(() => {
+      void almanac.forget(id);
+      return { changes: [change({ sources: [id] })], diary: 'x' };
+    });
+    await dream();
+    expect(await ports.sql.all("SELECT id FROM entries WHERE status = 'active'")).toEqual([]);
+    expect((await almanac.search({ query: 'boat', limit: 3 })).results).toEqual([]);
+    expect(ports.requests).toHaveLength(1);
+  });
+
   it('retires entries that rest on nothing else and rewrites the others', async () => {
     const a = await say('red boat', 'A');
     const b = await say('blue car', 'B');

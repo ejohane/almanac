@@ -1,10 +1,10 @@
 import { spentThisMonth } from './budget';
 import { artifactPassages, isText, mimeFor, prepareArtifact } from './companion';
 import { findPassages, indexPassages, writePassages, type PassageHit } from './passages';
-import type { DocType, Ports, Statement } from './ports';
+import { isRefused, refuseIf, type DocType, type Ports, type Statement } from './ports';
 import { getSettings, startOfDay } from './settings';
 import { issueTicket } from './tickets';
-import { clip, randomId, readAll, sha256, splitPassages } from './text';
+import { clip, randomId, readAll, sha256, splitPassages, splitTurn } from './text';
 
 export type WrittenBy = 'owner' | 'agent' | 'other' | 'mixed';
 export type SearchKind = 'entry' | 'session' | 'artifact';
@@ -114,7 +114,8 @@ export class Almanac {
   // ---- log ---------------------------------------------------------------
 
   async log(input: { title: string; turns: Turn[]; agent: string; sessionId?: string; occurredAt?: string }) {
-    const turns = input.turns.map((t) => ({ speaker: t.speaker, text: t.text.trim() })).filter((t) => t.text);
+    // A very long turn is stored as several, so that each fits in one reading of the dream cycle.
+    const turns = input.turns.flatMap((t) => splitTurn(t.text.trim()).map((text) => ({ speaker: t.speaker, text })));
     if (!turns.length) throw new UserError('There was nothing to log: every turn was empty.');
     const { ownerName } = await getSettings(this.ports);
     const now = this.now();
@@ -241,19 +242,25 @@ export class Almanac {
     const entry = await this.entryRow(input.entryId);
     const text = input.text.trim() || null;
     const now = this.now();
-    const [changed] = await this.ports.sql.batch([
+    const statements: Statement[] = [
+      refuseIf('NOT EXISTS (SELECT 1 FROM entries WHERE id = ? AND revision = ?)', entry.id, entry.revision),
       {
-        sql: `UPDATE entries SET owner_text = ?, owner_text_at = ?, owner_text_agent = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?`,
-        params: [text, text && now, text && input.agent, now, entry.id, entry.revision],
+        sql: 'UPDATE entries SET owner_text = ?, owner_text_at = ?, owner_text_agent = ?, revision = revision + 1, updated_at = ? WHERE id = ?',
+        params: [text, text && now, text && input.agent, now, entry.id],
       },
       {
         sql: `INSERT INTO entry_revisions (entry_id, revision, title, summary, body, owner_text, changed_by, reason, at)
-              SELECT id, revision, title, summary, body, owner_text, 'owner', ?, ? FROM entries WHERE id = ? AND revision = ? AND updated_at = ?`,
-        params: [text ? 'Edited directly' : 'Direct edit removed', now, entry.id, entry.revision + 1, now],
+              SELECT id, revision, title, summary, body, owner_text, 'owner', ?, ? FROM entries WHERE id = ?`,
+        params: [text ? 'Edited directly' : 'Direct edit removed', now, entry.id],
       },
       ...entryPassages({ ...entry, owner_text: text }),
-    ]);
-    if (!changed) throw new UserError('This entry changed while you were editing it. Open it again and retry.');
+    ];
+    try {
+      await this.ports.sql.batch(statements);
+    } catch (error) {
+      if (isRefused(error)) throw new UserError('This entry changed while you were editing it. Open it again and retry.');
+      throw error;
+    }
     this.index();
     return { id: entry.id, title: entry.title };
   }

@@ -15,6 +15,15 @@ export interface Sql {
   batch(statements: Statement[]): Promise<number[]>;
 }
 
+/**
+ * A statement that makes the whole batch fail, and so change nothing, when the condition (a SQL expression) holds.
+ * It breaks the NOT NULL rule of `settings` on purpose. Recognise the failure with `isRefused`.
+ */
+export function refuseIf(condition: string, ...params: SqlValue[]): Statement {
+  return { sql: `INSERT INTO settings (key, value) SELECT 'refused', NULL WHERE ${condition}`, params };
+}
+export const isRefused = (error: unknown): boolean => error instanceof Error && error.message.includes('NOT NULL constraint failed: settings.value');
+
 export interface Blob {
   body: ReadableStream<Uint8Array>;
   size: number;

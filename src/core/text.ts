@@ -57,6 +57,24 @@ export function splitPassages(text: string, size = 1200): string[] {
   return passages;
 }
 
+const TURN_CHARS = 30_000;
+
+/** Cuts a long text after a space or line break. The pieces add up to exactly the same text. */
+export function splitTurn(text: string): string[] {
+  const pieces: string[] = [];
+  let rest = text;
+  while (rest.length > TURN_CHARS) {
+    const space = Math.max(rest.lastIndexOf(' ', TURN_CHARS - 1), rest.lastIndexOf('\n', TURN_CHARS - 1));
+    let cut = space > TURN_CHARS / 2 ? space + 1 : TURN_CHARS;
+    // Never cut a character that takes two units in half.
+    if (/[\uD800-\uDBFF]/.test(rest[cut - 1]!)) cut--;
+    pieces.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  if (rest) pieces.push(rest);
+  return pieces;
+}
+
 const STOPWORDS = new Set(
   ('a an and are as at be been but by can could did do does for from had has have how i if in into is it its me my of on or our ' +
     'she he they them so some than that the their then there these this those to was we were what when where which who whom why will with would you your about tell know find').split(' '),

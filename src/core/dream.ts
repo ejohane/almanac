@@ -7,7 +7,7 @@ import { entryPassages, type EntryRow, type SourceRow, type Turn } from './alman
 import { BudgetError, think } from './budget';
 import { DreamOutput, dreamSystem } from './dream-prompt';
 import { findPassages, indexPassages } from './passages';
-import type { Ports, Statement } from './ports';
+import { isRefused, refuseIf, type Ports, type Statement } from './ports';
 import { getSetting, getSettings, localTime, setSetting } from './settings';
 import { clip, randomId, readAll, titleKey } from './text';
 
@@ -67,6 +67,7 @@ async function takeLease(ports: Ports): Promise<boolean> {
 }
 
 async function dream(ports: Ports, runId: string, until: Date): Promise<void> {
+  let refusals = 0;
   while (ports.now() < until) {
     const batch = await nextBatch(ports);
     if (!batch.length) {
@@ -76,6 +77,7 @@ async function dream(ports: Ports, runId: string, until: Date): Promise<void> {
     try {
       await dreamBatch(ports, runId, batch);
     } catch (error) {
+      if (isRefused(error) && ++refusals < MAX_ATTEMPTS) continue;
       const reason = error instanceof Error ? error.message : String(error);
       console.error('dream batch failed', reason);
       if (error instanceof BudgetError || error instanceof ThinkerUnavailable) {
@@ -135,7 +137,7 @@ async function readSegment(ports: Ports, source: SourceRow & { forgotten_at: str
         lines.push(`(already read) ${name}: ${clip(turn.text, 600)}`);
         continue;
       }
-      const line = `${name}: ${clip(turn.text, BATCH_CHARS)}`;
+      const line = `${name}: ${turn.text}`;
       if (end > from && size + line.length > room) break;
       lines.push(line);
       size += line.length;
@@ -248,13 +250,17 @@ async function needsLoading(ports: Ports, output: DreamOutput, entries: EntryRow
 async function applyChanges(ports: Ports, runId: string, batch: Segment[], entries: EntryRow[], output: DreamOutput): Promise<void> {
   const now = ports.now().toISOString();
   const usable = batch.filter((b) => !b.withdrawn).map((b) => b.source.id);
-  const statements: Statement[] = [];
+  // The owner may forget a source or edit an entry while the model is thinking. Then nothing is written and the material is read again.
+  const statements: Statement[] = [
+    refuseIf('EXISTS (SELECT 1 FROM sources WHERE forgotten_at IS NOT NULL AND id IN (SELECT value FROM json_each(?)))', JSON.stringify(usable)),
+    refuseIf(
+      "EXISTS (SELECT 1 FROM json_each(?) j LEFT JOIN entries e ON e.id = j.value->>'id' WHERE e.status IS NOT 'active' OR e.revision <> j.value->>'revision')",
+      JSON.stringify(entries.map((e) => ({ id: e.id, revision: e.revision }))),
+    ),
+  ];
   const counts = { created: 0, updated: 0, retired: 0 };
 
-  // Work from the entries as they are now, in case one was edited while the model was thinking.
-  const current = new Map((await loadEntries(ports, new Set(entries.map((e) => e.id)))).map((e) => [e.id, e]));
-  const moved = entries.some((e) => current.get(e.id)?.revision !== e.revision);
-  if (moved) throw new Error('An entry was edited during the dream; the material will be read again');
+  const current = new Map(entries.map((e) => [e.id, e]));
 
   const plans: { change: DreamOutput['changes'][number]; entry: EntryRow | null; id: string }[] = [];
   const taken = new Set<string>();
@@ -317,7 +323,7 @@ async function applyChanges(ports: Ports, runId: string, batch: Segment[], entri
               SELECT id, revision, title, summary, body, owner_text, 'dream', ?, ?, ? FROM entries WHERE id = ?`,
         params: [runId, change.reason, now, id],
       },
-      ...(cited.length ? cited : entry ? [] : usable).map((s) => ({ sql: 'INSERT OR IGNORE INTO entry_sources (entry_id, source_id) VALUES (?, ?)', params: [id, s] })),
+      ...(cited.length ? cited : usable).map((s) => ({ sql: 'INSERT OR IGNORE INTO entry_sources (entry_id, source_id) VALUES (?, ?)', params: [id, s] })),
       ...entryPassages(row),
       { sql: 'DELETE FROM entry_links WHERE from_id = ?', params: [id] },
     );
